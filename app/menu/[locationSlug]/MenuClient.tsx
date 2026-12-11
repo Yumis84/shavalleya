@@ -17,7 +17,6 @@ const PUSH_PUBLIC_KEY='BOQzdlkJFHkETbCj68sU508-8nC4hZt_klmeitKnmnFp_G0qQ0r1ZnvOF
 const toUint8=(s:string)=>{const p='='.repeat((4-s.length%4)%4),b=(s+p).replace(/-/g,'+').replace(/_/g,'/'),r=atob(b),a=new Uint8Array(r.length);for(let i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a}
 const rub=(n:number)=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0}).format(n)
 export default function MenuClient({initialLocation,initialCategories,initialProducts}:{initialLocation:Location;initialCategories:Category[];initialProducts:Product[]}){
- const previousStatus=useRef<string|null>(null)
  const notificationAttempt=useRef(0)
  const [notificationBusy,setNotificationBusy]=useState(false),[notificationError,setNotificationError]=useState<string|null>(null)
  const [rejection,setRejection]=useState<{token:string;code:RejectionCode}|null>(null)
@@ -26,7 +25,6 @@ export default function MenuClient({initialLocation,initialCategories,initialPro
  useEffect(()=>{restoreOrder()},[])
  const canSubscribe=!!placed&&orderIsOpen(status||placed.status)
  useEffect(()=>{notificationAttempt.current++;setNotificationBusy(false);setNotificationError(null);setNotificationsEnabled(false);return()=>{notificationAttempt.current++}},[placed?.public_token,canSubscribe])
- async function notifyStatus(next:string,order:PlacedOrder){if(!('serviceWorker' in navigator)||!('Notification' in window)||Notification.permission!=='granted')return;try{const reg=await navigator.serviceWorker.ready;await reg.showNotification('Шаваллея · заказ №'+order.order_number,{body:STATUS_LABELS[next]||next,tag:'shavalleya-order-'+order.order_number,data:{url:location?'/menu/'+location.slug+'/':'/'}})}catch{}}
  async function enableNotifications(){
   const order=placed;if(!order||!canSubscribe||notificationBusy)return;
   const attempt=++notificationAttempt.current;
@@ -78,7 +76,6 @@ export default function MenuClient({initialLocation,initialCategories,initialPro
  useEffect(()=>{
   if(!placed)return;
   let active=true,inFlight=false;
-  previousStatus.current=status||placed.status;
   const tick=async()=>{
    if(!active||inFlight)return;
    inFlight=true;
@@ -89,8 +86,6 @@ export default function MenuClient({initialLocation,initialCategories,initialPro
     const code=next==='rejected'?(isRejectionCode(data.rejection_reason)?data.rejection_reason:'other'):null;
     setRejection(code?{token:placed.public_token,code}:null);
     if(next!=='completed')rememberOrder({...placed,status:next,rejection_reason:code},true);
-    if(previousStatus.current&&next!==previousStatus.current)void notifyStatus(next,placed);
-    previousStatus.current=next;
     if(next==='completed'){
      forgetOrder(placed.public_token);
      setStatus('completed');setPlaced(null);setHasActiveOrder(false);return
