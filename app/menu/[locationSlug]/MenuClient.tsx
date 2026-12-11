@@ -42,7 +42,26 @@ export default function MenuClient({initialLocation,initialCategories,initialPro
    try{const registered=await deadline(navigator.serviceWorker.register('/sw.js'),'Не удалось запустить уведомления.');reg=registered.active?registered:await deadline(navigator.serviceWorker.ready,'Не удалось запустить уведомления.');if(!reg.active||reg.scope!==registered.scope)throw new Error('WORKER_NOT_READY')}catch{throw new Error('Не удалось запустить уведомления в этом браузере. Обновите страницу.')}
    if(!current())return;
    let sub:PushSubscription|null;
-   try{if(!reg.pushManager)throw new Error('PUSH_UNSUPPORTED');sub=await deadline(reg.pushManager.getSubscription(),'Подписка недоступна.');if(!sub)sub=await deadline(reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:toUint8(PUSH_PUBLIC_KEY)}),'Подписка недоступна.')}catch{throw new Error('Не удалось подключиться к службе push-уведомлений браузера. Проверьте настройки и подключение к интернету.')}
+   const key=toUint8(PUSH_PUBLIC_KEY);
+   let pushStage='lookup';
+   try{
+    if(!reg.pushManager)throw new Error('PUSH_UNSUPPORTED');
+    sub=await deadline(reg.pushManager.getSubscription(),'PUSH_TIMEOUT',15000);
+    if(!current())return;
+    if(!sub){
+     pushStage='subscribe';
+     sub=await deadline(reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key}),'PUSH_TIMEOUT',45000);
+    }
+    const existingKey=sub?.options?.applicationServerKey;
+    if(existingKey){const bytes=new Uint8Array(existingKey);if(bytes.length!==key.length||bytes.some((v,i)=>v!==key[i]))throw new Error('PUSH_KEY_MISMATCH')}
+   }catch(e){
+    const name=e instanceof Error?e.name:'UnknownError';
+    const msg=e instanceof Error?e.message:'';
+    const known=['AbortError','NotAllowedError','InvalidStateError','NotSupportedError','InvalidAccessError','NetworkError','SecurityError','TypeError','QuotaExceededError','OperationError'];
+    const code=msg==='PUSH_TIMEOUT'?'TIMEOUT':msg==='PUSH_KEY_MISMATCH'?'KEY_MISMATCH':msg==='PUSH_UNSUPPORTED'?'UNSUPPORTED':known.includes(name)?name:'UNKNOWN';
+    const hint=/push service (?:error|not available)|registration failed.*(?:service error|network error)/i.test(msg)?' / SERVICE_ERROR':/no active service worker/i.test(msg)?' / NO_ACTIVE_WORKER':'';
+    throw new Error('Не удалось подключиться к службе push-уведомлений браузера. Код: PUSH/'+pushStage+'/'+code+hint+'.');
+   }
    if(!current()||!sub)return;
    let response:Response;const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),12000);
    try{response=await fetch('https://bspktoshbiyhfpmulfek.supabase.co/functions/v1/order-push-subscribe',{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({public_token:order.public_token,subscription:sub.toJSON()}),signal:controller.signal})}catch{throw new Error('Сервер уведомлений недоступен. Попробуйте ещё раз.')}finally{clearTimeout(timeout)}
